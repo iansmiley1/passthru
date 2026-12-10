@@ -3,15 +3,15 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-	<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <title>Writebox Clone</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <title>WriteBox</title>
     <style>
         /* =========================================================
            THEME DEFINITIONS (CSS Custom Properties)
            ========================================================= */
         :root[data-theme="light"] {
-            --bg-color: #fdfdfd;
-            --text-color: #333333;
+            --bg-color: #f3f0e8;
+            --text-color: #565656;
             --sidebar-bg: #f8f9fa;
             --sidebar-border: #e0e0e0;
             --active-note-bg: #e2e8f0;
@@ -183,16 +183,16 @@
     </style>
 </head>
 <body>
-<!-- Login Overlay -->
-<div id="auth-overlay" style="position:fixed; inset:0; background:var(--bg-color); z-index:100; display:flex; align-items:center; justify-content:center;">
-    <form id="login-form" style="background:var(--sidebar-bg); padding:28px; border:1px solid var(--sidebar-border); border-radius:8px; width:300px; display:flex; flex-direction:column; gap:12px;">
-        <h3 style="margin:0; color:var(--text-color);">WriteBox Login</h3>
-        <input type="email" id="login-email" placeholder="Email" required style="padding:8px; border-radius:4px; border:1px solid var(--sidebar-border);">
-        <input type="password" id="login-password" placeholder="Password" required style="padding:8px; border-radius:4px; border:1px solid var(--sidebar-border);">
-        <button type="submit" class="btn local">Unlock Notes</button>
-        <div id="login-error" style="color:#ef4444; font-size:12px;"></div>
-    </form>
-</div>
+    <!-- Login Overlay -->
+    <div id="auth-overlay" style="position:fixed; inset:0; background:var(--bg-color); z-index:100; display:flex; align-items:center; justify-content:center;">
+        <form id="login-form" style="background:var(--sidebar-bg); padding:28px; border:1px solid var(--sidebar-border); border-radius:8px; width:300px; display:flex; flex-direction:column; gap:12px;">
+            <h3 style="margin:0; color:var(--text-color);">WriteBox Login</h3>
+            <input type="email" id="login-email" placeholder="Email" required style="padding:8px; border-radius:4px; border:1px solid var(--sidebar-border);">
+            <input type="password" id="login-password" placeholder="Password" required style="padding:8px; border-radius:4px; border:1px solid var(--sidebar-border);">
+            <button type="submit" class="btn local">Unlock Notes</button>
+            <div id="login-error" style="color:#ef4444; font-size:12px;"></div>
+        </form>
+    </div>
 
     <!-- Toggle Sidebar Button -->
     <button class="sidebar-toggle-btn" id="toggle-sidebar">☰ Notes</button>
@@ -218,7 +218,7 @@
                 <option value="black-green">💻 Black & Green</option>
                 <option value="tan-orange">📜 Tan & Orange</option>
             </select>
-			<button class="btn" id="btn-logout">Sign Out</button>
+            <button class="btn" id="btn-logout">Sign Out</button>
             <button class="btn local" id="btn-local">Save Local File</button>
             <button class="btn" id="btn-dropbox">Save to Dropbox</button>
             <button class="btn" id="btn-gdrive">Save to Google Drive</button>
@@ -234,111 +234,252 @@
 
     <!-- Word/Char Counter -->
     <div class="status-bar">
+        <span id="sync-status">Ready</span> &nbsp;|&nbsp;
         <span id="line-count">1</span> lines &nbsp;|&nbsp;
         <span id="word-count">0</span> words &nbsp;|&nbsp;
         <span id="char-count">0</span> chars
     </div>
 
     <script>
-// --- SUPABASE INIT ---
-const SUPABASE_URL = 'https://itirplhzlwdbtryvkyso.supabase.co';
-const SUPABASE_ANON_KEY = 'sb_publishable_bbqOK0Fj9L8mHbt6cwzLnA_EcjxYXvd';
-const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        // --- SUPABASE INIT ---
+        const SUPABASE_URL = 'https://itirplhzlwdbtryvkyso.supabase.co';
+        const SUPABASE_ANON_KEY = 'sb_publishable_bbqOK0Fj9L8mHbt6cwzLnA_EcjxYXvd';
+        const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
-const authOverlay = document.getElementById('auth-overlay');
-const loginForm = document.getElementById('login-form');
-const loginError = document.getElementById('login-error');
+        // --- DOM ELEMENTS ---
+        const editor = document.getElementById('editor');
+        const syncStatus = document.getElementById('sync-status');
+        const lineCount = document.getElementById('line-count');
+        const wordCount = document.getElementById('word-count');
+        const charCount = document.getElementById('char-count');
+        const sidebar = document.getElementById('sidebar');
+        const sidebarOverlay = document.getElementById('sidebar-overlay');
+        const toggleSidebarBtn = document.getElementById('toggle-sidebar');
+        const btnNewNote = document.getElementById('btn-new-note');
+        const noteListEl = document.getElementById('note-list');
+        const themeSelect = document.getElementById('theme-select');
+        const authOverlay = document.getElementById('auth-overlay');
+        const loginForm = document.getElementById('login-form');
+        const loginError = document.getElementById('login-error');
 
-// --- AUTH FLOW ---
-loginForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    loginError.textContent = '';
-    const email = document.getElementById('login-email').value;
-    const password = document.getElementById('login-password').value;
+        // --- THEME MANAGEMENT ---
+        function applyTheme(theme) {
+            document.documentElement.setAttribute('data-theme', theme);
+            localStorage.setItem('writebox_theme', theme);
+            themeSelect.value = theme;
+        }
 
-    const { error } = await sb.auth.signInWithPassword({ email, password });
-    if (error) {
-        loginError.textContent = error.message;
-    } else {
-        authOverlay.style.display = 'none';
-        await loadNotesFromSupabase();
-    }
-});
+        themeSelect.addEventListener('change', (e) => applyTheme(e.target.value));
+        applyTheme(localStorage.getItem('writebox_theme') || 'light');
 
-document.getElementById('btn-logout').addEventListener('click', async () => {
-    await sb.auth.signOut();
-    notes = [];
-    editor.value = '';
-    authOverlay.style.display = 'flex';
-});
+        // --- APP STATE ---
+        let notes = [];
+        let activeNoteId = null;
 
-// Check for existing session on page load
-(async function initApp() {
-    const { data: { session } } = await sb.auth.getSession();
-    if (session) {
-        authOverlay.style.display = 'none';
-        await loadNotesFromSupabase();
-    }
-})();
+        // --- SIDEBAR TOGGLE ---
+        const toggleSidebar = () => sidebar.classList.toggle('open');
+        toggleSidebarBtn.addEventListener('click', toggleSidebar);
+        sidebarOverlay.addEventListener('click', toggleSidebar);
 
-// --- LOAD NOTES FROM SUPABASE ---
-async function loadNotesFromSupabase() {
-    const { data, error } = await sb
-        .from('notes')
-        .select('id, title, content')
-        .order('updated_at', { ascending: false });
+        // --- AUTH FLOW ---
+        loginForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            loginError.textContent = '';
+            const email = document.getElementById('login-email').value;
+            const password = document.getElementById('login-password').value;
 
-    if (error) {
-        console.error('Error loading notes:', error);
-        return;
-    }
-
-    notes = data && data.length > 0
-        ? data
-        : [{ id: Date.now().toString(), title: 'Untitled Note', content: '' }];
-
-    activeNoteId = notes[0].id;
-    renderNoteList();
-    loadActiveNote();
-}
-
-// --- DELETE NOTE IN SUPABASE ---
-async function deleteNote(id) {
-    if (notes.length <= 1) {
-        alert('You must keep at least one note.');
-        return;
-    }
-    await sb.from('notes').delete().eq('id', id);
-    notes = notes.filter(n => n.id !== id);
-    if (activeNoteId === id) {
-        activeNoteId = notes[0].id;
-    }
-    renderNoteList();
-    loadActiveNote();
-}
-
-// --- AUTO-SAVE TO SUPABASE ---
-let autosaveTimeout;
-
-function autoSaveToServer(note) {
-    clearTimeout(autosaveTimeout);
-    autosaveTimeout = setTimeout(async () => {
-        if (!note.content.trim() && note.title === 'Untitled Note') return;
-
-        const { error } = await sb.from('notes').upsert({
-            id: note.id,
-            title: note.title,
-            content: note.content,
-            updated_at: new Date().toISOString()
+            const { error } = await sb.auth.signInWithPassword({ email, password });
+            if (error) {
+                loginError.textContent = error.message;
+            } else {
+                authOverlay.style.display = 'none';
+                await loadNotesFromSupabase();
+            }
         });
 
-        if (error) {
-            console.error('Supabase auto-save error:', error);
-        } else {
-            console.log(`Synced "${note.title}" to Supabase.`);
+        document.getElementById('btn-logout').addEventListener('click', async () => {
+            await sb.auth.signOut();
+            notes = [];
+            activeNoteId = null;
+            noteListEl.innerHTML = '';
+            editor.value = '';
+            updateStats();
+            authOverlay.style.display = 'flex';
+        });
+
+        (async function initApp() {
+            const { data: { session } } = await sb.auth.getSession();
+            if (session) {
+                authOverlay.style.display = 'none';
+                await loadNotesFromSupabase();
+            }
+        })();
+
+        // --- NOTE OPERATIONS ---
+        function getActiveNote() {
+            return notes.find(note => note.id === activeNoteId);
         }
-    }, 600);
-}
+
+        function renderNoteList() {
+            noteListEl.innerHTML = '';
+            notes.forEach(note => {
+                const li = document.createElement('li');
+                li.className = `note-item ${note.id === activeNoteId ? 'active' : ''}`;
+
+                const titleSpan = document.createElement('span');
+                titleSpan.className = 'note-title';
+                titleSpan.textContent = note.title || 'Untitled Note';
+
+                const deleteBtn = document.createElement('span');
+                deleteBtn.className = 'delete-btn';
+                deleteBtn.innerHTML = '&#10005;';
+                deleteBtn.title = 'Delete Note';
+                deleteBtn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    deleteNote(note.id);
+                });
+
+                li.appendChild(titleSpan);
+                li.appendChild(deleteBtn);
+                li.addEventListener('click', () => switchNote(note.id));
+                noteListEl.appendChild(li);
+            });
+        }
+
+        function loadActiveNote() {
+            const currentNote = getActiveNote();
+            if (currentNote) {
+                editor.value = currentNote.content;
+                updateStats();
+            }
+        }
+
+        function switchNote(id) {
+            activeNoteId = id;
+            renderNoteList();
+            loadActiveNote();
+            sidebar.classList.remove('open');
+        }
+
+        function createNewNote() {
+            const newNote = {
+                id: Date.now().toString(),
+                title: 'Untitled Note',
+                content: ''
+            };
+            notes.unshift(newNote);
+            activeNoteId = newNote.id;
+            renderNoteList();
+            loadActiveNote();
+            sidebar.classList.remove('open');
+            editor.focus();
+        }
+
+        async function loadNotesFromSupabase() {
+            syncStatus.textContent = 'Loading...';
+            const { data, error } = await sb
+                .from('notes')
+                .select('id, title, content')
+                .order('updated_at', { ascending: false });
+
+            if (error) {
+                console.error('Error loading notes:', error);
+                syncStatus.textContent = 'Load error';
+                alert('Supabase load error: ' + error.message);
+                return;
+            }
+
+            notes = data && data.length > 0
+                ? data
+                : [{ id: Date.now().toString(), title: 'Untitled Note', content: '' }];
+
+            activeNoteId = notes[0].id;
+            renderNoteList();
+            loadActiveNote();
+            syncStatus.textContent = 'Synced';
+        }
+
+        async function deleteNote(id) {
+            if (notes.length <= 1) {
+                alert('You must keep at least one note.');
+                return;
+            }
+            const { error } = await sb.from('notes').delete().eq('id', id);
+            if (error) {
+                alert('Delete failed: ' + error.message);
+                return;
+            }
+            notes = notes.filter(n => n.id !== id);
+            if (activeNoteId === id) {
+                activeNoteId = notes[0].id;
+            }
+            renderNoteList();
+            loadActiveNote();
+        }
+
+        // --- AUTO-SAVE TO SUPABASE ---
+        let autosaveTimeout;
+
+        function autoSaveToServer(note) {
+            syncStatus.textContent = 'Saving...';
+            clearTimeout(autosaveTimeout);
+            autosaveTimeout = setTimeout(async () => {
+                if (!note.content.trim() && note.title === 'Untitled Note') {
+                    syncStatus.textContent = 'Ready';
+                    return;
+                }
+
+                const { error } = await sb.from('notes').upsert({
+                    id: note.id,
+                    title: note.title,
+                    content: note.content,
+                    updated_at: new Date().toISOString()
+                });
+
+                if (error) {
+                    console.error('Supabase auto-save error:', error);
+                    syncStatus.textContent = 'Save failed';
+                } else {
+                    syncStatus.textContent = 'Saved';
+                }
+            }, 600);
+        }
+
+        editor.addEventListener('input', () => {
+            const currentNote = getActiveNote();
+            if (currentNote) {
+                currentNote.content = editor.value;
+                const firstLine = editor.value.trim().split('\n')[0];
+                currentNote.title = firstLine.slice(0, 30) || 'Untitled Note';
+
+                renderNoteList();
+                updateStats();
+                autoSaveToServer(currentNote);
+            }
+        });
+
+        btnNewNote.addEventListener('click', createNewNote);
+
+        function updateStats() {
+            const text = editor.value;
+            charCount.textContent = text.length;
+            const words = text.trim().match(/\S+/g);
+            wordCount.textContent = words ? words.length : 0;
+            lineCount.textContent = text ? text.split('\n').length : 1;
+        }
+
+        // --- SAVE TO LOCAL (.txt) ---
+        document.getElementById('btn-local').addEventListener('click', () => {
+            const currentNote = getActiveNote();
+            if (!currentNote) return;
+            const filename = (currentNote.title.replace(/[^a-z0-9]/gi, '_').toLowerCase() || 'document') + '.txt';
+            const blob = new Blob([editor.value], { type: 'text/plain' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = filename;
+            a.click();
+            URL.revokeObjectURL(a.href);
+        });
     </script>
 </body>
 </html>
